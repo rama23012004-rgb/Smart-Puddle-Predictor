@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SIM-DRAINASE SURABAYA | Monitoring Luapan & Rekomendasi Saluran</title>
+    
+    <!-- Tailwind CSS untuk Desain Modern -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet CSS & JS untuk Peta Interaktif -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        #map { height: 460px; z-index: 1; }
+        .pulse-red {
+            animation: pulse-red 1.5s infinite;
+        }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 12px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans antialiased">
+
+    <!-- Navbar -->
+    <header class="bg-slate-800 border-b border-slate-700 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap justify-between items-center gap-3">
+            <div class="flex items-center gap-3">
+                <div class="bg-blue-600 p-2 rounded-lg">
+                    <i data-lucide="waves" class="w-6 h-6 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg tracking-wide text-white">SIM-DRAINASE SURABAYA</h1>
+                    <p class="text-xs text-slate-400">Sistem Monitoring Titik Luapan & Rekomendasi Dimensi Saluran</p>
+                </div>
+            </div>
+            
+            <!-- Indikator Legenda Status Sensor -->
+            <div class="flex items-center gap-4 text-xs bg-slate-900/80 px-4 py-2 rounded-full border border-slate-700">
+                <span class="flex items-center gap-1.5 font-medium text-red-400">
+                    <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span> Merah: Bahaya Luapan
+                </span>
+                <span class="flex items-center gap-1.5 font-medium text-amber-400">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Kuning: Waspada
+                </span>
+                <span class="flex items-center gap-1.5 font-medium text-emerald-400">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Hijau: Aman
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+        
+        <!-- Ringkasan Status Sensor -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div class="bg-slate-800 p-4 rounded-xl border border-slate-700">
+                <p class="text-xs text-slate-400">Total Titik Kajian</p>
+                <p id="stat-total" class="text-2xl font-bold text-white mt-1">4 Lokasi</p>
+            </div>
+            <div class="bg-red-950/40 p-4 rounded-xl border border-red-800/60">
+                <p class="text-xs text-red-300">Bahaya Luapan (Merah)</p>
+                <p id="stat-merah" class="text-2xl font-bold text-red-400 mt-1">0 Lokasi</p>
+            </div>
+            <div class="bg-amber-950/40 p-4 rounded-xl border border-amber-800/60">
+                <p class="text-xs text-amber-300">Status Waspada (Kuning)</p>
+                <p id="stat-kuning" class="text-2xl font-bold text-amber-400 mt-1">0 Lokasi</p>
+            </div>
+            <div class="bg-emerald-950/40 p-4 rounded-xl border border-emerald-800/60">
+                <p class="text-xs text-emerald-300">Status Aman (Hijau)</p>
+                <p id="stat-hijau" class="text-2xl font-bold text-emerald-400 mt-1">0 Lokasi</p>
+            </div>
+        </div>
+
+        <!-- Grid Peta & Panel Kontrol Sensor -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            
+            <!-- Kolom Kiri: Peta Surabaya -->
+            <div class="lg:col-span-2 bg-slate-800 rounded-xl border border-slate-700 overflow-hidden flex flex-col">
+                <div class="p-4 border-b border-slate-700 flex justify-between items-center">
+                    <h2 class="font-semibold text-sm flex items-center gap-2">
+                        <i data-lucide="map-pin" class="w-4 h-4 text-blue-400"></i>
+                        Peta Sebaran Sensor & Titik Genangan Surabaya
+                    </h2>
+                    <span class="text-xs text-slate-400">Klik marker pada peta untuk analisis</span>
+                </div>
+                <div id="map" class="w-full flex-grow"></div>
+            </div>
+
+            <!-- Kolom Kanan: Detail Titik Kajian & Simulasi Sensor -->
+            <div class="bg-slate-800 rounded-xl border border-slate-700 p-5 flex flex-col justify-between space-y-5">
+                <div>
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <span class="text-xs uppercase tracking-wider text-blue-400 font-semibold">Lokasi Terpilih</span>
+                            <h3 id="loc-name" class="text-lg font-bold text-white mt-0.5">-</h3>
+                            <p id="loc-coord" class="text-xs text-slate-400">-</p>
+                        </div>
+                        <span id="loc-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-700 text-slate-300">
+                            -
+                        </span>
+                    </div>
+
+                    <!-- Simulasi Sensor Tinggi Muka Air (TMA) -->
+                    <div class="mt-5 p-4 bg-slate-900/80 rounded-lg border border-slate-700 space-y-3">
+                        <div class="flex justify-between items-center">
+                            <label for="tma-slider" class="text-xs font-medium text-slate-300">
+                                Simulasi Sensor TMA (Tinggi Muka Air)
+                            </label>
+                            <span id="tma-value" class="text-sm font-bold text-blue-400">0.00 m</span>
+                        </div>
+                        <input type="range" id="tma-slider" min="0.1" max="2.5" step="0.05" value="0.8"
+                            class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-blue-500">
+                        <div class="flex justify-between text-[11px] text-slate-400">
+                            <span>0.1 m (Surut)</span>
+                            <span id="max-depth-label">Tinggi Saluran: - m</span>
+                        </div>
+                    </div>
+
+                    <!-- Data Parameter Eksisting -->
+                    <div class="mt-4 space-y-2 text-xs">
+                        <h4 class="font-semibold text-slate-300 border-b border-slate-700 pb-1">Parameter Saluran Eksisting</h4>
+                        <div class="flex justify-between py-1">
+                            <span class="text-slate-400">Tipe Eksisting:</span>
+                            <span id="ex-type" class="font-medium text-white">-</span>
+                        </div>
+                        <div class="flex justify-between py-1">
+                            <span class="text-slate-400">Dimensi (P × L × T):</span>
+                            <span id="ex-dim" class="font-medium text-white">-</span>
+                        </div>
+                        <div class="flex justify-between py-1">
+                            <span class="text-slate-400">Debit Banjir Rencana (Q<sub>rencana</sub>):</span>
+                            <span id="ex-qplan" class="font-medium text-amber-300">-</span>
+                        </div>
+                        <div class="flex justify-between py-1">
+                            <span class="text-slate-400">Kapasitas Eksisting (Q<sub>kap</sub>):</span>
+                            <span id="ex-qcap" class="font-medium text-blue-300">-</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Kotak Hasil Rekomendasi Otomatis -->
+                <div id="rec-box" class="p-4 rounded-xl border bg-slate-900 border-slate-700 space-y-2">
+                    <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-400">
+                        <i data-lucide="cpu" class="w-4 h-4"></i>
+                        Rekomendasi Rekayasa Drainase
+                    </div>
+                    <p id="rec-status-msg" class="text-xs text-slate-300 leading-relaxed">-</p>
+                    <div id="rec-spec" class="pt-2 border-t border-slate-800 space-y-1 text-xs hidden">
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">Tipe Saluran Disarankan:</span>
+                            <span id="rec-type" class="font-bold text-emerald-400">-</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">Dimensi Baru (P × L × T):</span>
+                            <span id="rec-dim" class="font-bold text-white">-</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">Kapasitas Baru (Q<sub>baru</sub>):</span>
+                            <span id="rec-qnew" class="font-bold text-blue-400">-</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Kalkulator Perencanaan Manual / Tambah Titik Kajian Baru -->
+        <section class="bg-slate-800 rounded-xl border border-slate-700 p-6">
+            <div class="mb-4">
+                <h2 class="text-base font-bold text-white flex items-center gap-2">
+                    <i data-lucide="calculator" class="w-5 h-5 text-blue-400"></i>
+                    Kalkulator & Simulasi Titik Kajian Baru (Metode Manning)
+                </h2>
+                <p class="text-xs text-slate-400 mt-1">
+                    Masukkan parameter lokasi penelitian baru di Surabaya untuk menambahkan titik ke peta dan mendapatkan rekomendasi dimensi saluran (P × L × T).
+                </p>
+            </div>
+
+            <form id="new-point-form" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4 text-xs">
+                <div>
+                    <label class="block text-slate-300 mb-1">Nama Lokasi / Ruas Jalan</label>
+                    <input type="text" id="in-name" required placeholder="Contoh: Jl. Dharmawangsa"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-slate-300 mb-1">Latitude (Surabaya)</label>
+                    <input type="number" step="any" id="in-lat" required value="-7.2685"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-slate-300 mb-1">Longitude (Surabaya)</label>
+                    <input type="number" step="any" id="in-lng" required value="112.7580"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-slate-300 mb-1">Karakteristik Kawasan</label>
+                    <select id="in-zone" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none">
+                        <option value="padat">Permukiman / Jalan Kota Padat (U-Ditch)</option>
+                        <option value="arteri">Perlintasan Jalan Arteri / Berat (Box Culvert)</option>
+                        <option value="terbuka">Lahan Terbuka / Sempadan (Trapesium Batu Kali)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-slate-300 mb-1">Panjang Segmen Saluran - P (m)</label>
+                    <input type="number" step="1" id="in-p" required value="150"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-slate-300 mb-1">Lebar Eksisting - L (m)</label>
+                    <input type="number" step="0.1" id="in-l" required value="0.8"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-slate-300 mb-1">Tinggi Eksisting - T (m)</label>
+                    <input type="number" step="0.1" id="in-t" required value="0.8"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-slate-300 mb-1">Debit Banjir Rencana - Q (m³/det)</label>
+                    <input type="number" step="0.05" id="in-q" required value="1.45"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-slate-300 mb-1">Tinggi Muka Air Sensor (m)</label>
+                    <input type="number" step="0.05" id="in-tma" required value="0.85"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-slate-300 mb-1">Kemiringan Saluran - S</label>
+                    <input type="number" step="0.0001" id="in-s" required value="0.002"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none">
+                </div>
+                <div class="md:col-span-2 flex items-end">
+                    <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2 px-4 rounded-lg transition flex items-center justify-center gap-2">
+                        <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                        Tambahkan ke Peta & Hitung Rekomendasi
+                    </button>
+                </div>
+            </form>
+        </section>
+
+    </main>
+
+    <script>
+        // Inisialisasi Ikon
+        lucide.createIcons();
+
+        // Data Awal Titik Kajian Banjir di Surabaya
+        let locations = [
+            {
+                id: 1,
+                name: "Jl. Raya Arif Rahman Hakim (Sukolilo)",
+                lat: -7.2886,
+                lng: 112.7834,
+                zone: "padat",
+                existingType: "U-Ditch Eksisting",
+                P: 200, // Panjang (m)
+                L: 0.8, // Lebar (m)
+                T: 0.9, // Tinggi (m)
+                S: 0.0015, // Kemiringan dasar saluran
+                n: 0.015, // Koefisien Manning beton
+                qPlan: 1.65, // Debit banjir rencana (m3/s)
+                tma: 0.95 // Tinggi muka air sensor saat ini (m) -> Melebihi T (Merah)
+            },
+            {
+                id: 2,
+                name: "Jl. Raya Gubeng - Stasiun",
+                lat: -7.2654,
+                lng: 112.7521,
+                zone: "arteri",
+                existingType: "Box Culvert Eksisting",
+                P: 120,
+                L: 1.2,
+                T: 1.2,
+                S: 0.002,
+                n: 0.015,
+                qPlan: 2.80,
+                tma: 1.05 // Mendekati tinggi saluran (Kuning)
+            },
+            {
+                id: 3,
+                name: "Kawasan Rungkut Industri",
+                lat: -7.3265,
+                lng: 112.7689,
+                zone: "terbuka",
+                existingType: "Saluran Pasangan Batu",
+                P: 350,
+                L: 1.5,
+                T: 1.4,
+                S: 0.0018,
+                n: 0.025,
+                qPlan: 2.10,
+                tma: 0.70 // Aman (Hijau)
+            },
+            {
+                id: 4,
+                name: "Simpang Wonokromo - Diponegoro",
+                lat: -7.2995,
+                lng: 112.7375,
+                zone: "arteri",
+                existingType: "U-Ditch Eksisting",
+                P: 180,
+                L: 1.0,
+                T: 1.0,
+                S: 0.0015,
+                n: 0.015,
+                qPlan: 2.40,
+                tma: 1.15 // Meluap (Merah)
+            }
+        ];
+
+        let selectedId = 1;
+        let markers = {};
+
+        // Inisialisasi Peta Berpusat di Surabaya
+        const map = L.map('map').setView([-7.2850, 112.7550], 12);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO',
+            maxZoom: 19
+        }).addTo(map);
+
+        // Fungsi Menghitung Kapasitas Saluran Persegi (Rumus Manning)
+        function calcManningCapacity(L, T, S, n) {
+            const A = L * T; // Luas penampang basah penuh (m2)
+            const P_basah = L + (2 * T); // Keliling basah (m)
+            const R = A / P_basah; // Jari-jari hidrolis (m)
+            const V = (1 / n) * Math.pow(R, 2/3) * Math.pow(S, 0.5); // Kecepatan aliran (m/s)
+            return A * V; // Debit kapasitas (m3/s)
+        }
+
+        // Menentukan Status Sensor (Merah, Kuning, Hijau)
+        function getSensorStatus(loc) {
+            const ratio = loc.tma / loc.T;
+            if (loc.tma >= loc.T || ratio >= 0.95) {
+                return {
+                    code: 'MERAH',
+                    label: 'BAHAYA LUAPAN',
+                    color: '#ef4444',
+                    badgeClass: 'bg-red-500/20 text-red-400 border border-red-500/50'
+                };
+            } else if (ratio >= 0.75) {
+                return {
+                    code: 'KUNING',
+                    label: 'WASPADA',
+                    color: '#f59e0b',
+                    badgeClass: 'bg-amber-500/20 text-amber-400 border border-amber-500/50'
+                };
+            } else {
+                return {
+                    code: 'HIJAU',
+                    label: 'AMAN',
+                    color: '#10b981',
+                    badgeClass: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/50'
+                };
+            }
+        }
+
+        // Algoritma Rekomendasi Tipe & Dimensi Saluran (P x L x T)
+        function generateRecommendation(loc, qCap) {
+            // Tentukan tipe saluran berdasarkan karakteristik kawasan
+            let recTypeName = "U-Ditch Precast Beton (Mutu K-350)";
+            let nBaru = 0.014;
+
+            if (loc.zone === 'arteri') {
+                recTypeName = "Box Culvert Precast Heavy Duty";
+                nBaru = 0.014;
+            } else if (loc.zone === 'terbuka') {
+                recTypeName = "Saluran Terbuka Pasangan Batu Kali / Beton";
+                nBaru = 0.018;
+            }
+
+            // Target debit dengan faktor keamanan / tinggi jagaan (freeboard ~20%)
+            const qTarget = Math.max(loc.qPlan * 1.25, qCap * 1.2);
+
+            // Iterasi ukuran standar pabrik/lapangan (kelipatan 0.2m) hingga kapasitas mencukupi
+            let recL = loc.L;
+            let recT = loc.T;
+            let qNew = calcManningCapacity(recL, recT, loc.S, nBaru);
+
+            while (qNew < qTarget) {
+                if (recL <= recT) {
+                    recL = Number((recL + 0.2).toFixed(2));
+                } else {
+                    recT = Number((recT + 0.2).toFixed(2));
+                }
+                qNew = calcManningCapacity(recL, recT, loc.S, nBaru);
+                if (recL > 5.0) break; // Batas pengaman iterasi
+            }
+
+            return {
+                type: recTypeName,
+                P: loc.P,
+                L: recL,
+                T: recT,
+                qNew: qNew
+            };
+        }
+
+        // Render Marker di Peta
+        function renderMarkers() {
+            // Hapus marker lama
+            Object.values(markers).forEach(m => map.removeLayer(m));
+            markers = {};
+
+            let countMerah = 0, countKuning = 0, countHijau = 0;
+
+            locations.forEach(loc => {
+                const status = getSensorStatus(loc);
+                if (status.code === 'MERAH') countMerah++;
+                else if (status.code === 'KUNING') countKuning++;
+                else countHijau++;
+
+                const markerHtml = `
+                    <div style="background-color: ${status.color}; width: 22px; height: 22px; border-radius: 50%; border: 3px solid white;"
+                         class="${status.code === 'MERAH' ? 'pulse-red' : ''}">
+                    </div>
+                `;
+
+                const customIcon = L.divIcon({
+                    html: markerHtml,
+                    className: 'custom-sensor-icon',
+                    iconSize: [22, 22],
+                    iconAnchor: [11, 11]
+                });
+
+                const marker = L.marker([loc.lat, loc.lng], { icon: customIcon })
+                    .addTo(map)
+                    .bindPopup(`<b>${loc.name}</b><br>Status: ${status.label}<br>TMA: ${loc.tma.toFixed(2)} m`);
+
+                marker.on('click', () => {
+                    selectedId = loc.id;
+                    updateDetailPanel();
+                });
+
+                markers[loc.id] = marker;
+            });
+
+            // Update Kartu Statistik Atas
+            document.getElementById('stat-total').textContent = `${locations.length} Lokasi`;
+            document.getElementById('stat-merah').textContent = `${countMerah} Lokasi`;
+            document.getElementById('stat-kuning').textContent = `${countKuning} Lokasi`;
+            document.getElementById('stat-hijau').textContent = `${countHijau} Lokasi`;
+        }
+
+        // Update Panel Detail Kanan
+        function updateDetailPanel() {
+            const loc = locations.find(l => l.id === selectedId);
+            if (!loc) return;
+
+            const status = getSensorStatus(loc);
+            const qCap = calcManningCapacity(loc.L, loc.T, loc.S, loc.n);
+
+            document.getElementById('loc-name').textContent = loc.name;
+            document.getElementById('loc-coord').textContent = `Koordinat: ${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}`;
+
+            const badge = document.getElementById('loc-badge');
+            badge.textContent = status.label;
+            badge.className = `px-3 py-1 rounded-full text-xs font-bold ${status.badgeClass}`;
+
+            // Slider & TMA
+            const slider = document.getElementById('tma-slider');
+            slider.max = (loc.T * 1.6).toFixed(2);
+            slider.value = loc.tma;
+            document.getElementById('tma-value').textContent = `${loc.tma.toFixed(2)} m`;
+            document.getElementById('max-depth-label').textContent = `Tinggi Saluran Eksisting: ${loc.T.toFixed(2)} m`;
+
+            // Data Eksisting
+            document.getElementById('ex-type').textContent = loc.existingType;
+            document.getElementById('ex-dim').textContent = `${loc.P}m × ${loc.L}m × ${loc.T}m`;
+            document.getElementById('ex-qplan').textContent = `${loc.qPlan.toFixed(2)} m³/det`;
+            document.getElementById('ex-qcap').textContent = `${qCap.toFixed(2)} m³/det`;
+
+            // Logika Rekomendasi
+            const recSpec = document.getElementById('rec-spec');
+            const recMsg = document.getElementById('rec-status-msg');
+            const recBox = document.getElementById('rec-box');
+
+            if (status.code === 'MERAH' || status.code === 'KUNING' || qCap < loc.qPlan) {
+                const rec = generateRecommendation(loc, qCap);
+                recBox.className = "p-4 rounded-xl border bg-slate-900 border-blue-500/50 space-y-2";
+                recMsg.textContent = status.code === 'MERAH'
+                    ? "Terjadi luapan / kapasitas saluran terlampaui! Diperlukan penggantian dimensi saluran baru sesuai perhitungan debit rencana:"
+                    : "Tinggi muka air mendekati batas kritis (Waspada). Rekomendasi peningkatan kapasitas saluran:";
+                
+                recSpec.classList.remove('hidden');
+                document.getElementById('rec-type').textContent = rec.type;
+                document.getElementById('rec-dim').textContent = `${rec.P}m × ${rec.L}m × ${rec.T}m`;
+                document.getElementById('rec-qnew').textContent = `${rec.qNew.toFixed(2)} m³/det`;
+            } else {
+                recBox.className = "p-4 rounded-xl border bg-slate-900 border-emerald-500/40 space-y-2";
+                recMsg.textContent = "Kapasitas saluran eksisting masih mencukupi untuk menampung debit banjir rencana. Cukup lakukan pemeliharaan rutin (pengerukan sedimen).";
+                recSpec.classList.add('hidden');
+            }
+        }
+
+        // Event Listener Slider Simulasi Sensor
+        document.getElementById('tma-slider').addEventListener('input', function(e) {
+            const loc = locations.find(l => l.id === selectedId);
+            if (loc) {
+                loc.tma = parseFloat(e.target.value);
+                renderMarkers();
+                updateDetailPanel();
+            }
+        });
+
+        // Event Listener Tambah Lokasi Baru
+        document.getElementById('new-point-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const zone = document.getElementById('in-zone').value;
+            const newLoc = {
+                id: Date.now(),
+                name: document.getElementById('in-name').value,
+                lat: parseFloat(document.getElementById('in-lat').value),
+                lng: parseFloat(document.getElementById('in-lng').value),
+                zone: zone,
+                existingType: zone === 'arteri' ? 'Box Culvert Eksisting' : 'Saluran Eksisting',
+                P: parseFloat(document.getElementById('in-p').value),
+                L: parseFloat(document.getElementById('in-l').value),
+                T: parseFloat(document.getElementById('in-t').value),
+                qPlan: parseFloat(document.getElementById('in-q').value),
+                tma: parseFloat(document.getElementById('in-tma').value),
+                S: parseFloat(document.getElementById('in-s').value),
+                n: 0.015
+            };
+
+            locations.push(newLoc);
+            selectedId = newLoc.id;
+            renderMarkers();
+            updateDetailPanel();
+            map.flyTo([newLoc.lat, newLoc.lng], 14);
+            this.reset();
+        });
+
+        // Jalankan Pertama Kali
+        renderMarkers();
+        updateDetailPanel();
+    </script>
+</body>
+</html>
